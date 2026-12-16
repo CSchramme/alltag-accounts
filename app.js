@@ -193,7 +193,7 @@ function page(res, title, body, { status = 200, headers = {} } = {}) {
 <title>${esc(title)} · Alltag</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/konto.js" defer></script></head>
 <body><main><a class="brand" href="${esc(APP_URL)}/"><img src="/icon.svg" alt="" width="40" height="40"><span>Alltag</span></a>
 <section class="card"><h1>${esc(title)}</h1>${body}</section>
-<footer><a href="${esc(APP_URL)}/impressum.html">Impressum</a><a href="${esc(APP_URL)}/datenschutz.html">Datenschutz</a></footer></main></body></html>`);
+<footer><a href="${esc(APP_URL)}/impressum.html">Impressum</a><a href="${esc(APP_URL)}/datenschutz.html">Datenschutz</a><a href="${esc(APP_URL)}/agb.html">Nutzungsbedingungen</a></footer></main></body></html>`);
 }
 const redirect = (res, to, setCookies = []) => { res.writeHead(303, { Location: to, 'Set-Cookie': setCookies, 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' }); res.end(); };
 const field = (name, label, attrs = '') => (/type="password"/.test(attrs) // Passwortfelder mit Knopf zum Anzeigen (konto.js)
@@ -221,7 +221,8 @@ function registerPage(res, { v = {}, error = '', status } = {}) {
     ${field('password', 'Passwort (ab 8 Zeichen)', 'type="password" autocomplete="new-password" required minlength="8" maxlength="200"')}
     ${field('password2', 'Passwort wiederholen', 'type="password" autocomplete="new-password" required minlength="8" maxlength="200"')}
     <fieldset><legend>Welche Schulsoftware nutzt deine Schule?</legend><div class="choice">${SCHOOLS.map(([k, l]) => `<label><input type="radio" name="school" value="${k}"${(v.school || 'edupage') === k ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
-    <p class="small">Den Zugang zur Schulsoftware gibst du danach in der App ein. Bei „Keine“ trägst du deinen Stundenplan selbst ein. Was mit deinen Daten passiert, steht in der <a href="${esc(APP_URL)}/datenschutz.html">Datenschutzerklärung</a>.</p>
+    <label class="check"><input type="checkbox" name="age" value="ja" required${v.age === 'ja' ? ' checked' : ''}> Ich bin mindestens 16 Jahre alt, oder meine Eltern sind einverstanden.</label>
+    <p class="small">Den Zugang zur Schulsoftware gibst du danach in der App ein. Bei „Keine“ trägst du deinen Stundenplan selbst ein. Mit dem Anlegen akzeptierst du die <a href="${esc(APP_URL)}/agb.html">Nutzungsbedingungen</a>. Was mit deinen Daten passiert, steht in der <a href="${esc(APP_URL)}/datenschutz.html">Datenschutzerklärung</a>.</p>
     ${err(error)}<button>Konto anlegen</button></form>
     <p class="links"><a href="/anmelden">Schon ein Konto? Anmelden</a></p>`, { status });
 }
@@ -277,7 +278,7 @@ const pages = {
   'GET /registrieren': (req, res, q) => registerPage(res, { v: { code: q.get('code') || '' } }),
   'POST /registrieren': async (req, res) => {
     const f = await readForm(req), ip = `ip:${clientIp(req)}`, name = String(f.name || '').trim().toLowerCase(), email = normEmail(f.email), pw = String(f.password || '');
-    const v = { code: f.code, name: f.name, email: f.email, school: f.school };
+    const v = { code: f.code, name: f.name, email: f.email, school: f.school, age: f.age };
     const again = (error, status = 400) => registerPage(res, { v, error, status });
     if (throttled(ip)) return again('Zu viele Versuche. Bitte in 15 Minuten erneut.', 429);
     if (!/^[a-z0-9._-]{3,30}$/.test(name)) return again('Benutzername: 3 bis 30 Zeichen, nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich.');
@@ -285,6 +286,7 @@ const pages = {
     if (pw.length < 8) return again('Das Passwort braucht mindestens 8 Zeichen.');
     if (pw !== String(f.password2 || '')) return again('Die beiden Passwörter sind nicht gleich. Bitte gib es zweimal gleich ein.');
     if (weakPw(pw, name)) return again('Dieses Passwort ist zu leicht zu erraten. Nimm zum Beispiel drei Wörter, die nichts miteinander zu tun haben.');
+    if (f.age !== 'ja') return again('Bitte bestätige, dass du mindestens 16 Jahre alt bist oder deine Eltern einverstanden sind.'); // Art. 8 DSGVO
     if (!SCHOOLS.some(([k]) => k === f.school)) return again('Bitte wähle aus, welche Schulsoftware deine Schule nutzt.');
     const list = accounts(), inv = invites(), first = !list.length, code = String(f.code || '').trim();
     if (!first) {
@@ -299,7 +301,9 @@ const pages = {
     }
     if (list.some((x) => x.name === name)) return again('Diesen Benutzernamen gibt es schon.');
     if (emailTaken(email)) return again('Mit dieser E-Mail-Adresse gibt es schon ein Konto. Passwort vergessen? Dann setz es auf der Anmeldeseite zurück.');
-    const a = { id: crypto.randomUUID(), name, email, emailOk: false, ...hashPw(pw), school: f.school, admin: first, created: new Date().toISOString(), ver: 0, devices: [] };
+    const now = new Date().toISOString(); // Nachweis der Bestätigungen (Art. 7 Abs. 1 DSGVO): Alter/Eltern und Nutzungsbedingungen mit Fassung
+    const a = { id: crypto.randomUUID(), name, email, emailOk: false, ...hashPw(pw), school: f.school, admin: first, created: now, ver: 0, devices: [],
+      consents: { age: now, terms: now, termsVersion: TERMS_VERSION } };
     saveAccounts([...list, a]);
     if (hit?.uses) hit.used = [...(hit.used || []), a.id]; else if (hit) Object.assign(hit, { usedBy: a.id, usedAt: a.created });
     if (hit) saveInvites(inv);
@@ -438,7 +442,7 @@ const pages = {
     grant(res, r, update(a.id, (y) => { y.apps = { ...y.apps, [r.c.id]: { scope: r.scope, at: new Date().toISOString() } }; }));
   },
   'GET /updates-aus': (req, res, q) => { // Abmelde-Link aus der Update-Mail, ohne Anmeldung
-    const id = String(q.get('id') || ''), ok = /^[\w-]{10,60}$/.test(id) && same(String(q.get('s') || ''), sign(`um.${id}`).slice(0, 24)) && update(id, (a) => { a.updateMail = false; });
+    const id = String(q.get('id') || ''), ok = /^[\w-]{10,60}$/.test(id) && same(String(q.get('s') || ''), sign(`um.${id}`).slice(0, 24)) && update(id, (a) => { a.updateMail = false; a.consents = { ...a.consents, updateMail: { on: false, at: new Date().toISOString(), version: 'abmelde-link' } }; });
     if (ok) notifyApp();
     page(res, ok ? 'Update-Mails abbestellt' : 'Link ungültig', ok ? '<p>Du bekommst keine Update-Mails mehr. Wieder einschalten kannst du sie in der App unter Profil → Beta-Test.</p>' : '<p>Dieser Link passt nicht. Abschalten kannst du die Update-Mails auch in der App unter Profil → Beta-Test.</p>', { status: ok ? 200 : 400 });
   },
@@ -503,6 +507,7 @@ function accountPage(res, a, { info = '', error = '', status } = {}) {
 // a.family = { owner, role: 'parent' | 'child', since }. Mitglieder haben den Plan, solange der Besitzer ihn hat.
 // Eltern sehen in der App Stundenplan, Hausaufgaben und Termine der Kinder (nur lesen) – das steht in der Einladung und beim Kind im Profil.
 const FAMILY_MAX = 5, ROLE = { parent: 'Elternteil', child: 'Kind' };
+const TERMS_VERSION = '2026-12'; // Fassung der Nutzungsbedingungen (App: pages/agb.html), die beim Registrieren gilt
 const famActive = (owner, list = accounts()) => { const o = list.find((x) => x.id === owner); return !!o && !o.disabled && o.plan === 'familie'; };
 const famInvites = (owner) => load('links.json', []).filter((x) => x.kind === 'familie' && x.owner === owner && x.exp > Date.now());
 const famZiel = (z) => /^\/familie\?t=[\w-]{20,60}$/.test(String(z || ''));
@@ -654,7 +659,10 @@ const api = {
     if (typeof b.jury === 'boolean') { if (!a.demo) return json(res, 400, { error: 'Erst als Demo-Konto einrichten.' }); a.jury = b.jury; }
     if (typeof b.pro === 'boolean') { a.pro = b.pro; a.plan = b.pro ? (a.plan && a.plan !== 'free' ? a.plan : 'pro') : 'free'; } // alter Schalter
     if (['free', 'pro', 'familie'].includes(b.plan)) { a.plan = b.plan; a.pro = b.plan !== 'free'; } // Abo-Plan, setzt der Admin
-    if (typeof b.updateMail === 'boolean') a.updateMail = b.updateMail; // Mail bei jedem Update: entscheidet das Konto selbst (App → Profil)
+    if (typeof b.updateMail === 'boolean') { // Mail bei jedem Update: entscheidet das Konto selbst (App → Profil); Zeit und Fassung als Nachweis
+      a.updateMail = b.updateMail;
+      a.consents = { ...a.consents, updateMail: { on: b.updateMail, at: new Date().toISOString(), version: String(b.consentVersion || 'update-mail-v1').slice(0, 40) } };
+    }
     saveAccounts(list);
     notifyApp();
     json(res, 200, { account: pub(a), password }); // neues Passwort nur in dieser einen Antwort
