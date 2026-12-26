@@ -100,6 +100,9 @@ const usedCount = (x) => (x.uses ? (x.used || []).length : x.usedBy ? 1 : 0);
 const inviteOpen = (x) => (x.unlimited || usedCount(x) < (x.uses || 1)) && (x.forever || Date.now() < inviteEnd(x));
 const pubInvites = () => invites().slice(-300).map(({ used, ...x }) => ({ ...x, usedCount: usedCount({ ...x, used }), open: inviteOpen({ ...x, used }), expires: x.forever ? null : new Date(inviteEnd(x)).toISOString() }));
 function newInvite(list) { let c; do c = String(crypto.randomInt(0, 1e6)).padStart(6, '0'); while (list.some((x) => x.code === c && inviteOpen(x))); return c; }
+const codeNeeded = () => load('settings.json', {}).codeNeeded !== false; // Schalter in der Verwaltung: aus = Registrieren geht ohne Code
+const openRegs = []; // Registrierungen ohne Code: höchstens 40 je Anschluss (eine Klasse im Schul-WLAN) und 200 insgesamt pro Stunde
+const openRegFull = (ip) => { while (openRegs.length && openRegs[0].t < Date.now() - 3600e3) openRegs.shift(); return openRegs.length >= 200 || openRegs.filter((x) => x.ip === ip).length >= 40; };
 const regFails = []; // falsche Einladungscodes, alle zusammen: nach 30 in einer Stunde pausiert das Registrieren
 
 // Einmal-Links (Bestätigen, Passwort neu): gespeichert wird nur der Hash, jeder Link gilt einmal
@@ -153,21 +156,21 @@ function mailHtml(title, lines, button) {
   const p = (t) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.55;color:#334155">${esc(t).replace(/\n/g, '<br>')}</p>`;
   const host = new URL(APP_URL).host, link = (href, text) => `<a href="${esc(href)}" style="color:#8a93a8;text-decoration:underline">${esc(text)}</a>`;
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><title>${esc(title)}</title></head>
-<body style="margin:0;padding:0;background:#f6f7fb;${font};color:#0f172a">
+<body style="margin:0;padding:0;background:#e7ebe6;${font};color:#1b2350">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(lines[1] || lines[0] || '')}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7fb"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e7ebe6"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
 <tr><td style="padding:0 4px 18px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
   <td><img src="${esc(APP_URL)}/icon-192.png" width="40" height="40" alt="" style="display:block;border:0;border-radius:10px"></td>
-  <td style="padding-left:12px;font-size:21px;font-weight:700;letter-spacing:-.01em;color:#0f172a">Alltag</td></tr></table></td></tr>
-<tr><td style="background:#ffffff;border:1px solid #e3e6ee;border-radius:20px">
-  <div style="height:6px;border-radius:20px 20px 0 0;background:#2e6bf0;background-image:linear-gradient(90deg,#5b8cff,#ff5f86 55%,#ffae57)"></div>
+  <td style="padding-left:12px;font-size:21px;font-weight:700;letter-spacing:-.01em;color:#1b2350">Alltag</td></tr></table></td></tr>
+<tr><td style="background:#ffffff;border:1px solid #d3d9d3;border-radius:12px">
+  <div style="height:10px;border-radius:12px 12px 0 0;background:#ffcb2e"></div>
   <div style="padding:28px 28px 26px">
-    <h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;letter-spacing:-.015em;color:#0f172a">${esc(title)}</h1>
+    <h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;letter-spacing:-.015em;color:#1b2350">${esc(title)}</h1>
     ${lines.map(p).join('')}
-    ${button ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 6px"><tr><td style="border-radius:12px;background:#2e6bf0">
+    ${button ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 6px"><tr><td style="border-radius:12px;background:#2d3fc4">
       <a href="${esc(button[1])}" style="display:inline-block;padding:14px 26px;font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:12px">${esc(button[0])}</a></td></tr></table>
-    <p style="margin:16px 0 0;font-size:13px;line-height:1.5;color:#5b6478">Falls der Knopf nicht geht, kopier diesen Link in deinen Browser:<br><a href="${esc(button[1])}" style="color:#2e6bf0;word-break:break-all">${esc(button[1])}</a></p>` : ''}
+    <p style="margin:16px 0 0;font-size:13px;line-height:1.5;color:#5b6478">Falls der Knopf nicht geht, kopier diesen Link in deinen Browser:<br><a href="${esc(button[1])}" style="color:#2d3fc4;word-break:break-all">${esc(button[1])}</a></p>` : ''}
   </div></td></tr>
 <tr><td style="padding:20px 8px 0;text-align:center;font-size:12px;line-height:1.7;color:#8a93a8">
   <b style="color:#5b6478">Alltag</b> · Kalender, Stundenplan, Hausaufgaben. Alles in einer App.<br>
@@ -182,7 +185,7 @@ const mailVerify = (a, email) => sendMail(email, 'Bitte bestätige deine E-Mail-
 const mailWarn = `Warst du das nicht? Setz bitte sofort dein Passwort zurück, dann werden alle Geräte abgemeldet: ${SELF}/passwort-vergessen`;
 
 /* ------------------------------------------------------------------ Seiten */
-const CSP = `default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'self' ${new URL(APP_URL).origin}; frame-ancestors 'none'; base-uri 'none'`;
+const CSP = `default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; form-action 'self' ${new URL(APP_URL).origin}; frame-ancestors 'none'; base-uri 'none'`;
 function page(res, title, body, { status = 200, headers = {} } = {}) {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff',
@@ -213,9 +216,9 @@ function loginPage(res, { next = '', ziel = '', login = '', error = '', info = '
     <p class="links"><a href="/passwort-vergessen">Passwort vergessen?</a><a href="/registrieren">Neu hier? Registrieren</a></p>`, { status, headers: app ? { 'Content-Security-Policy': cspTo(app.redirect) } : {} });
 }
 function registerPage(res, { v = {}, error = '', status } = {}) {
-  const first = !accounts().length;
+  const first = !accounts().length, code = first || codeNeeded();
   page(res, first ? 'Erstes Konto anlegen' : 'Registrieren', `<form method="post" action="/registrieren">
-    ${field('code', first ? 'Start-Code (START_CODE)' : 'Einladungscode (6 Ziffern)', `value="${esc(v.code)}" ${first ? '' : 'inputmode="numeric"'} autocomplete="one-time-code" required maxlength="40"`)}
+    ${!code ? hidden('code', v.code || '') : field('code', first ? 'Start-Code (START_CODE)' : 'Einladungscode (6 Ziffern)', `value="${esc(v.code)}" ${first ? '' : 'inputmode="numeric"'} autocomplete="one-time-code" required maxlength="40"`)}
     ${field('name', 'Benutzername', `value="${esc(v.name)}" autocomplete="username" autocapitalize="off" spellcheck="false" required minlength="3" maxlength="30" pattern="[A-Za-z0-9._\\-]+"`)}
     ${field('email', 'E-Mail-Adresse', `type="email" value="${esc(v.email)}" autocomplete="email" required maxlength="120"`)}
     ${field('password', 'Passwort (ab 8 Zeichen)', 'type="password" autocomplete="new-password" required minlength="8" maxlength="200"')}
@@ -289,12 +292,14 @@ const pages = {
     if (f.age !== 'ja') return again('Bitte bestätige, dass du mindestens 16 Jahre alt bist oder deine Eltern einverstanden sind.'); // Art. 8 DSGVO
     if (!SCHOOLS.some(([k]) => k === f.school)) return again('Bitte wähle aus, welche Schulsoftware deine Schule nutzt.');
     const list = accounts(), inv = invites(), first = !list.length, code = String(f.code || '').trim();
-    if (!first) {
+    const codeOff = !first && !codeNeeded(); // ein mitgeschickter gültiger Code zählt trotzdem (Flyer, Beta-Einladung)
+    if (codeOff && openRegFull(ip)) return again('Gerade registrieren sich sehr viele. Bitte versuch es in einer Stunde noch einmal.', 429);
+    if (!first && !codeOff) {
       while (regFails.length && regFails[0] < Date.now() - 3600e3) regFails.shift();
       if (regFails.length >= 30) return again('Registrieren ist gerade kurz pausiert. Bitte versuch es in einer Stunde noch einmal.', 429);
     }
     const hit = first ? null : inv.find((x) => inviteOpen(x) && same(x.code, code.replace(/\D/g, '')));
-    if (first ? !START_CODE || !same(code.replace(/\s/g, ''), START_CODE.replace(/\s/g, '')) : !hit) {
+    if (first ? !START_CODE || !same(code.replace(/\s/g, ''), START_CODE.replace(/\s/g, '')) : !hit && !codeOff) {
       if (!first) regFails.push(Date.now());
       strike(ip); await pause();
       return again('Dieser Einladungscode passt nicht, ist abgelaufen oder wurde schon benutzt.', 403);
@@ -305,6 +310,7 @@ const pages = {
     const a = { id: crypto.randomUUID(), name, email, emailOk: false, ...hashPw(pw), school: f.school, admin: first, created: now, ver: 0, devices: [],
       consents: { age: now, terms: now, termsVersion: TERMS_VERSION } };
     saveAccounts([...list, a]);
+    if (codeOff) openRegs.push({ t: Date.now(), ip });
     if (hit?.uses) hit.used = [...(hit.used || []), a.id]; else if (hit) Object.assign(hit, { usedBy: a.id, usedAt: a.created });
     if (hit) saveInvites(inv);
     mailVerify(a, email);
@@ -672,7 +678,13 @@ const api = {
     removeAccount(id);
     json(res, 200, { ok: true });
   },
-  'GET /api/invites': (req, res) => json(res, 200, { invites: pubInvites() }),
+  'GET /api/invites': (req, res) => json(res, 200, { invites: pubInvites(), codeNeeded: codeNeeded() }),
+  'PATCH /api/invites': async (req, res) => { // Einladungscodes an- oder ausschalten
+    const b = await readJson(req);
+    if (typeof b.codeNeeded !== 'boolean') return json(res, 400, { error: 'codeNeeded fehlt.' });
+    save('settings.json', { ...load('settings.json', {}), codeNeeded: b.codeNeeded });
+    json(res, 200, { invites: pubInvites(), codeNeeded: b.codeNeeded });
+  },
   // Familie: die App fragt im Namen des angemeldeten Kontos (:id) – sie prüft vorher die Sitzung
   'GET /api/family/:id': (req, res, id) => { const v = famView(id); return v ? json(res, 200, v) : json(res, 404, { error: 'nicht gefunden' }); },
   'POST /api/family/:id/invite': async (req, res, id) => {
@@ -819,7 +831,8 @@ setInterval(() => {
 }, 3600e3).unref();
 
 /* ------------------------------------------------------------------ Server */
-const STATIC = { '/style.css': ['style.css', 'text/css; charset=utf-8'], '/icon.svg': ['icon.svg', 'image/svg+xml'], '/konto.js': ['konto.js', 'text/javascript; charset=utf-8'] };
+const STATIC = { '/style.css': ['style.css', 'text/css; charset=utf-8'], '/icon.svg': ['icon.svg', 'image/svg+xml'], '/konto.js': ['konto.js', 'text/javascript; charset=utf-8'],
+  '/icon-tinte.svg': ['icon-tinte.svg', 'image/svg+xml'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'], '/punkte-hell.svg': ['punkte-hell.svg', 'image/svg+xml'], '/punkte-dunkel.svg': ['punkte-dunkel.svg', 'image/svg+xml'] };
 function match(table, method, pathname) {
   for (const [key, fn] of Object.entries(table)) {
     const [m, p] = key.split(' ');

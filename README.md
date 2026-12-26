@@ -25,7 +25,7 @@ Konto-Dienst ── POST alltag-app.de/api/accounts-hook (Bearer) ──▶ App 
                 (nach Sperren, Passwort ändern, Löschen; sonst alle 3 Minuten)
 ```
 
-API (alle mit `Authorization: Bearer <ACCOUNTS_SECRET>`): `POST /api/exchange`, `GET /api/accounts` (mit Löschnotizen), `PATCH /api/accounts/:id` (school, admin, demo, jury, pro, disabled, reset), `DELETE /api/accounts/:id`, `GET/POST /api/invites`, `DELETE /api/invites/:code`, `GET/POST /api/clients`, `PATCH/DELETE /api/clients/:id` (Apps für „Anmelden mit Alltag“), `POST /api/import` (Umzug, nur in einen leeren Dienst), `GET /api/health` (prüft den Mailversand).
+API (alle mit `Authorization: Bearer <ACCOUNTS_SECRET>`): `POST /api/exchange`, `GET /api/accounts` (mit Löschnotizen), `PATCH /api/accounts/:id` (school, admin, demo, jury, pro, disabled, reset), `DELETE /api/accounts/:id`, `GET/POST /api/invites`, `PATCH /api/invites` (codeNeeded: Registrieren mit oder ohne Code), `DELETE /api/invites/:code`, `GET/POST /api/clients`, `PATCH/DELETE /api/clients/:id` (Apps für „Anmelden mit Alltag“), `POST /api/import` (Umzug, nur in einen leeren Dienst), `GET /api/health` (prüft den Mailversand).
 
 ## Anmelden mit Alltag (für eigene Apps)
 

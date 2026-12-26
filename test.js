@@ -232,7 +232,7 @@ const { smtp, build, readEml } = require('./mail');
     const um = lastMail('chef@example.org').text;
     assert.ok(um.includes('• Neu: A') && um.includes('/updates-aus?id='));
     assert.equal((await api('/api/update-mail', 'POST', { version: '1.6', items: ['x'] })).status, 409);
-    assert.equal((await browser().go(linkIn(um.slice(um.indexOf('Ein Klick'))).replace(/s=\w+/, 's=falsch'))).status, 400);
+    assert.equal((await browser().go(linkIn(um.slice(um.indexOf('Ein Klick'))).replace(/s=[\w-]+/, 's=falsch'))).status, 400);
     assert.equal((await browser().go(linkIn(um.slice(um.indexOf('Ein Klick'))))).status, 200);
     assert.equal((await api('/api/accounts')).accounts.find((a) => a.id === chefId).updateMail, false);
     const raw = () => JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).find((a) => a.id === chefId);
@@ -242,6 +242,21 @@ const { smtp, build, readEml } = require('./mail');
     await api(`/api/accounts/${chefId}`, 'PATCH', { updateMail: false });
     assert.deepEqual(await api('/api/test-mail', 'POST', { to: 'Test@Example.org' }), { status: 200, ok: true, via: 'ordner' });
     assert.equal(lastMail('test@example.org').subject, 'Testmail von Alltag');
+    // Einladungscodes ausgeschaltet: Registrieren ohne Code, Feld verschwindet; wieder an: ohne Code gesperrt
+    const neu = (n, code = '') => ({ age: 'ja', code, name: n, email: `${n}@example.org`, password: 'drei-lange-woerter', password2: 'drei-lange-woerter', school: 'none' });
+    assert.equal((await api('/api/invites')).codeNeeded, true);
+    assert.equal((await api('/api/invites', 'PATCH', { codeNeeded: 'nein' })).status, 400);
+    assert.equal((await fetch(`${B}/api/invites`, { method: 'PATCH', body: '{"codeNeeded":false}' })).status, 401); // nur mit Schlüssel
+    assert.equal((await api('/api/invites', 'PATCH', { codeNeeded: false })).codeNeeded, false);
+    assert.ok(!(await browser().go('/registrieren')).text.includes('Einladungscode'));
+    assert.ok((await browser().go('/registrieren', neu('ohnecode'))).text.includes('Konto angelegt'));
+    const extra = (await api('/api/invites', 'POST', { uses: 3, days: 30 })).created[0]; // Flyer-Code zählt weiter mit
+    assert.ok((await browser().go('/registrieren', neu('mitflyer', extra))).text.includes('Konto angelegt'));
+    assert.equal((await api('/api/invites')).invites.find((i) => i.code === extra).usedCount, 1);
+    await api('/api/invites', 'PATCH', { codeNeeded: true });
+    assert.ok((await browser().go('/registrieren')).text.includes('Einladungscode (6 Ziffern)'));
+    assert.ok((await browser().go('/registrieren', neu('gesperrt'))).text.includes('Einladungscode passt nicht'));
+
     // Beta-Einladung: Code gleich per Mail, mit Tester-ID und Link, der den Code einträgt
     const bi = await api('/api/invites', 'POST', { note: 'BETA-0007 Mia', days: 30, email: 'mia@example.org', name: 'Mia', betaId: 'BETA-0007' });
     const bm = lastMail('mia@example.org');
